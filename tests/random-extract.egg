@@ -1,0 +1,12 @@
+(datatype Math (Num i64) (Var String) (Add Math Math) (Mul Math Math))
+
+(let expr1 (Add (Num 1) (Num 2)))
+(let expr2 (Mul (Num 3) (Num 4)))
+(union expr1 expr2)
+(run 1)
+
+; depth=0 should match optimal extraction
+(random-extract (Add (Num 1) (Num 2)) 0 1 42)
+
+; depth=5, 3 variants with deterministic seed
+(random-extract (Add (Num 1) (Num 2)) 5 3 42)

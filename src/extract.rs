@@ -2,6 +2,8 @@ use crate::ast::FunctionSubtype;
 use crate::termdag::{TermDag, TermId};
 use crate::util::{HashMap, HashSet};
 use crate::*;
+use rand::prelude::*;
+use rand::rngs::StdRng;
 use std::collections::VecDeque;
 
 /// An interface for custom cost model.
@@ -756,6 +758,137 @@ impl<C: Cost + Ord + Eq + Clone + Debug> Extractor<C> {
             self.rootsorts.first().unwrap().clone(),
         )
     }
+
+    /// Collect all non-subsumed e-nodes in the e-class identified by `target_value` for the given sort.
+    /// Returns a list of `(func_name, row_vals)` pairs.
+    fn collect_enodes(
+        &self,
+        egraph: &EGraph,
+        target_value: Value,
+        sort: &ArcSort,
+    ) -> Vec<(String, Vec<Value>)> {
+        let mut enodes: Vec<(String, Vec<Value>)> = Vec::new();
+
+        for func_name in self.funcs.iter() {
+            let func = egraph.functions.get(func_name).unwrap();
+            if sort.name() != func.extraction_output_sort().name() {
+                continue;
+            }
+            let output_idx = func.extraction_output_index();
+
+            let collect = |row: egglog_bridge::FunctionRow| {
+                if !row.subsumed && row.vals[output_idx] == target_value {
+                    enodes.push((func_name.clone(), row.vals.to_vec()));
+                }
+            };
+
+            egraph.backend.for_each(func.backend_id, collect);
+        }
+
+        enodes
+    }
+
+    /// Core random walk algorithm (Algorithm 1 from the wasm-mutate paper).
+    ///
+    /// At each e-class, if `depth == 0`, falls back to optimal extraction via the
+    /// pre-computed Bellman-Ford parent edges. Otherwise, picks a random e-node
+    /// uniformly and recurses on children with `depth - 1`.
+    ///
+    /// No caching is used, so each call may produce a different term.
+    fn random_walk_node(
+        &self,
+        egraph: &EGraph,
+        termdag: &mut TermDag,
+        value: Value,
+        sort: &ArcSort,
+        depth: usize,
+        rng: &mut impl Rng,
+    ) -> Option<TermId> {
+        if sort.is_container_sort() {
+            let elements = sort.inner_values(egraph.backend.container_values(), value);
+            let mut ch_terms: Vec<TermId> = Vec::new();
+            for (ch_sort, ch_value) in elements.iter() {
+                ch_terms
+                    .push(self.random_walk_node(egraph, termdag, *ch_value, ch_sort, depth, rng)?);
+            }
+            Some(sort.reconstruct_termdag_container(
+                egraph.backend.container_values(),
+                value,
+                termdag,
+                ch_terms,
+            ))
+        } else if sort.is_eq_sort() {
+            if depth == 0 {
+                // Fall back to optimal extraction
+                if self
+                    .parent_edge
+                    .get(sort.name())
+                    .and_then(|m| m.get(&value))
+                    .is_some()
+                {
+                    Some(self.reconstruct_termdag_node(egraph, termdag, value, sort))
+                } else {
+                    None
+                }
+            } else {
+                let enodes = self.collect_enodes(egraph, value, sort);
+                if enodes.is_empty() {
+                    // Fall back to optimal extraction if no enodes found
+                    if self
+                        .parent_edge
+                        .get(sort.name())
+                        .and_then(|m| m.get(&value))
+                        .is_some()
+                    {
+                        Some(self.reconstruct_termdag_node(egraph, termdag, value, sort))
+                    } else {
+                        None
+                    }
+                } else {
+                    let (func_name, row) = &enodes[rng.random_range(0..enodes.len())];
+                    let func = egraph.functions.get(func_name).unwrap();
+                    let ch_sorts = &func.schema.input;
+                    let num_children = func.extraction_num_children();
+                    let output_name = func.extraction_term_name();
+
+                    let mut ch_terms: Vec<TermId> = Vec::new();
+                    for (ch_value, ch_sort) in row.iter().take(num_children).zip(ch_sorts.iter()) {
+                        match self.random_walk_node(
+                            egraph,
+                            termdag,
+                            *ch_value,
+                            ch_sort,
+                            depth - 1,
+                            rng,
+                        ) {
+                            Some(t) => ch_terms.push(t),
+                            None => return None,
+                        }
+                    }
+                    Some(termdag.app(output_name.to_string(), ch_terms))
+                }
+            }
+        } else {
+            // Primitive
+            Some(sort.reconstruct_termdag_base(egraph.backend.base_values(), value, termdag))
+        }
+    }
+
+    /// Extract a random term from the e-class of `value` using a random walk.
+    ///
+    /// Canonicalizes the value, then delegates to [`random_walk_node`].
+    pub fn extract_random_walk(
+        &self,
+        egraph: &EGraph,
+        termdag: &mut TermDag,
+        value: Value,
+        sort: &ArcSort,
+        depth: usize,
+        rng: &mut impl Rng,
+    ) -> Option<TermId> {
+        let canonical_value = self.find_canonical(egraph, value, sort);
+        self.random_walk_node(egraph, termdag, canonical_value, sort, depth, rng)
+    }
 }
 
 impl Function {
@@ -841,6 +974,65 @@ impl EGraph {
     ) -> Result<(String, DefaultCost), Error> {
         let (termdag, term, cost) = self.extract_value(sort, value)?;
         Ok((termdag.to_string(term), cost))
+    }
+
+    /// Extract `n` random terms from the e-class using a random walk algorithm.
+    ///
+    /// At each e-class, if `depth > 0`, a random e-node is chosen uniformly and recursion
+    /// continues with `depth - 1`. At `depth == 0`, falls back to optimal (Bellman-Ford) extraction.
+    ///
+    /// If `seed` is `Some`, uses a deterministic RNG seeded from that value.
+    /// If `seed` is `None`, uses the thread-local RNG.
+    pub fn extract_random_walk(
+        &self,
+        sort: &ArcSort,
+        value: Value,
+        depth: usize,
+        n: usize,
+        seed: Option<u64>,
+    ) -> Result<(TermDag, Vec<TermId>), Error> {
+        let extractor = Extractor::compute_costs_from_rootsorts(
+            Some(vec![sort.clone()]),
+            self,
+            TreeAdditiveCostModel::default(),
+        );
+        let mut termdag = TermDag::default();
+        let mut terms = Vec::new();
+
+        match seed {
+            Some(s) => {
+                let mut rng = StdRng::seed_from_u64(s);
+                for _ in 0..n {
+                    if let Some(term) = extractor.extract_random_walk(
+                        self,
+                        &mut termdag,
+                        value,
+                        sort,
+                        depth,
+                        &mut rng,
+                    ) {
+                        terms.push(term);
+                    }
+                }
+            }
+            None => {
+                let mut rng = rand::rng();
+                for _ in 0..n {
+                    if let Some(term) = extractor.extract_random_walk(
+                        self,
+                        &mut termdag,
+                        value,
+                        sort,
+                        depth,
+                        &mut rng,
+                    ) {
+                        terms.push(term);
+                    }
+                }
+            }
+        }
+
+        Ok((termdag, terms))
     }
 
     /// For constructors and relations, the output column can be ignored

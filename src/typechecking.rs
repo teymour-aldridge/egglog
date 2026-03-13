@@ -289,6 +289,52 @@ impl EGraph {
 
                 ResolvedNCommand::Extract(span.clone(), res_expr, res_variants)
             }
+            NCommand::RandomExtract(span, expr, depth, n, seed) => {
+                let res_expr =
+                    self.type_info
+                        .typecheck_expr(symbol_gen, expr, &Default::default())?;
+
+                let res_depth =
+                    self.type_info
+                        .typecheck_expr(symbol_gen, depth, &Default::default())?;
+                if res_depth.output_type().name() != I64Sort.name() {
+                    return Err(TypeError::Mismatch {
+                        expr: depth.clone(),
+                        expected: I64Sort.to_arcsort(),
+                        actual: res_depth.output_type(),
+                    });
+                }
+
+                let res_n = self
+                    .type_info
+                    .typecheck_expr(symbol_gen, n, &Default::default())?;
+                if res_n.output_type().name() != I64Sort.name() {
+                    return Err(TypeError::Mismatch {
+                        expr: n.clone(),
+                        expected: I64Sort.to_arcsort(),
+                        actual: res_n.output_type(),
+                    });
+                }
+
+                let res_seed = seed
+                    .as_ref()
+                    .map(|s| {
+                        let res_s =
+                            self.type_info
+                                .typecheck_expr(symbol_gen, s, &Default::default())?;
+                        if res_s.output_type().name() != I64Sort.name() {
+                            return Err(TypeError::Mismatch {
+                                expr: s.clone(),
+                                expected: I64Sort.to_arcsort(),
+                                actual: res_s.output_type(),
+                            });
+                        }
+                        Ok(res_s)
+                    })
+                    .transpose()?;
+
+                ResolvedNCommand::RandomExtract(span.clone(), res_expr, res_depth, res_n, res_seed)
+            }
             NCommand::Check(span, facts) => ResolvedNCommand::Check(
                 span.clone(),
                 self.type_info.typecheck_facts(symbol_gen, facts)?,

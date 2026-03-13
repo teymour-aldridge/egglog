@@ -33,6 +33,7 @@ impl Run {
                 CommandOutput::PrintFunction(..) => None,
                 CommandOutput::ExtractBest(..) => None,
                 CommandOutput::ExtractVariants(..) => None,
+                CommandOutput::RandomExtract(..) => None,
                 // All other variants use normal Display formatting
                 other => Some(other.to_string()),
             })

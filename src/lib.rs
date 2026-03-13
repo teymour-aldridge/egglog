@@ -127,6 +127,8 @@ pub enum CommandOutput {
     ExtractBest(TermDag, DefaultCost, TermId),
     /// The variants of a function found after extracting
     ExtractVariants(TermDag, Vec<TermId>),
+    /// Random walk extraction results
+    RandomExtract(TermDag, Vec<TermId>),
     /// A high-level proof witnessing constructor existence
     ProveExists {
         proof_store: ProofStore,
@@ -167,6 +169,13 @@ impl std::fmt::Display for CommandOutput {
                 writeln!(f, "{}", termdag.to_string(*term))
             }
             CommandOutput::ExtractVariants(termdag, terms) => {
+                writeln!(f, "(")?;
+                for expr in terms {
+                    writeln!(f, "   {}", termdag.to_string(*expr))?;
+                }
+                writeln!(f, ")")
+            }
+            CommandOutput::RandomExtract(termdag, terms) => {
                 writeln!(f, "(")?;
                 for expr in terms {
                     writeln!(f, "   {}", termdag.to_string(*expr))?;
@@ -1257,6 +1266,38 @@ impl EGraph {
                     }
                     Ok(Some(CommandOutput::ExtractVariants(termdag, terms)))
                 };
+            }
+            ResolvedNCommand::RandomExtract(span, expr, depth_expr, n_expr, seed_expr) => {
+                let sort = expr.output_type();
+                let x = self.eval_resolved_expr(span.clone(), &expr)?;
+                let depth_val = self.eval_resolved_expr(span.clone(), &depth_expr)?;
+                let depth: i64 = self.backend.base_values().unwrap(depth_val);
+                let n_val = self.eval_resolved_expr(span.clone(), &n_expr)?;
+                let n: i64 = self.backend.base_values().unwrap(n_val);
+
+                if depth < 0 {
+                    panic!("random-extract depth must be >= 0, got {depth}");
+                }
+                if n <= 0 {
+                    panic!("random-extract num-variants must be > 0, got {n}");
+                }
+
+                let seed = seed_expr
+                    .as_ref()
+                    .map(|s| {
+                        let seed_val = self.eval_resolved_expr(span.clone(), s)?;
+                        let seed: i64 = self.backend.base_values().unwrap(seed_val);
+                        Ok::<u64, Error>(seed as u64)
+                    })
+                    .transpose()?;
+
+                let (termdag, terms) =
+                    self.extract_random_walk(&sort, x, depth as usize, n as usize, seed)?;
+
+                if log_enabled!(Level::Info) {
+                    log::info!("random-extract produced {} variants", terms.len());
+                }
+                return Ok(Some(CommandOutput::RandomExtract(termdag, terms)));
             }
             ResolvedNCommand::Push(n) => {
                 (0..n).for_each(|_| self.push());

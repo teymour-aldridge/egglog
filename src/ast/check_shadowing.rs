@@ -75,6 +75,7 @@ impl Names {
                 inner.check_shadowing(command)
             }
             ResolvedNCommand::Extract(..) => Ok(()),
+            ResolvedNCommand::RandomExtract(..) => Ok(()),
             ResolvedNCommand::RunSchedule(..) => Ok(()),
             ResolvedNCommand::PrintOverallStatistics(..) => Ok(()),
             ResolvedNCommand::ProveExists(..) => Ok(()),

@@ -1248,6 +1248,30 @@ impl<'a> ProofInstrumentor<'a> {
                     self.parse_expr(&instrumented_variants),
                 ));
             }
+            ResolvedNCommand::RandomExtract(span, expr, depth, n, seed) => {
+                let mut action_stmts = vec![];
+                let instrumented_expr =
+                    self.instrument_action_expr(expr, &mut action_stmts, &Justification::Fiat);
+                let instrumented_depth =
+                    self.instrument_action_expr(depth, &mut action_stmts, &Justification::Fiat);
+                let instrumented_n =
+                    self.instrument_action_expr(n, &mut action_stmts, &Justification::Fiat);
+                let instrumented_seed = seed.as_ref().map(|s| {
+                    self.instrument_action_expr(s, &mut action_stmts, &Justification::Fiat)
+                });
+
+                for stmt in action_stmts {
+                    res.extend(self.parse_program(&stmt));
+                }
+                res.push(Command::RunSchedule(self.rebuild()));
+                res.push(Command::RandomExtract(
+                    span.clone(),
+                    self.parse_expr(&instrumented_expr),
+                    self.parse_expr(&instrumented_depth),
+                    self.parse_expr(&instrumented_n),
+                    instrumented_seed.map(|s| self.parse_expr(&s)),
+                ));
+            }
             ResolvedNCommand::PrintSize(span, name) => {
                 // In proof mode, print the size of the view table for constructors
                 let new_name = name.as_ref().map(|n| {

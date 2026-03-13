@@ -974,3 +974,100 @@ fn eqsat_basic_term_encoding_roundtrip() {
         .parse_and_run_program(None, &text_thrice)
         .expect("final program should execute successfully");
 }
+
+#[test]
+fn test_random_extract_basic() {
+    let _ = env_logger::builder().is_test(true).try_init();
+
+    let mut egraph = EGraph::default();
+    let outputs = egraph
+        .parse_and_run_program(
+            None,
+            r#"
+            (datatype Math (Num i64) (Add Math Math) (Mul Math Math))
+            (let a (Add (Num 1) (Num 2)))
+            (let b (Mul (Num 3) (Num 4)))
+            (union a b)
+            (run 1)
+            (random-extract a 5 3 42)
+            "#,
+        )
+        .unwrap();
+
+    // outputs[0] is RunSchedule from `(run 1)`, outputs[1] is RandomExtract
+    match &outputs[1] {
+        CommandOutput::RandomExtract(_, terms) => {
+            assert!(!terms.is_empty(), "Should produce at least one term");
+            assert!(terms.len() <= 3, "Should produce at most 3 terms");
+        }
+        other => panic!("Expected RandomExtract, got: {other}"),
+    }
+}
+
+#[test]
+fn test_random_extract_depth_zero_matches_optimal() {
+    let _ = env_logger::builder().is_test(true).try_init();
+
+    let mut egraph = EGraph::default();
+    let outputs = egraph
+        .parse_and_run_program(
+            None,
+            r#"
+            (datatype Math (Num i64) (Add Math Math))
+            (let a (Add (Num 1) (Num 2)))
+            (extract a)
+            (random-extract a 0 1 42)
+            "#,
+        )
+        .unwrap();
+
+    let optimal_str = match &outputs[0] {
+        CommandOutput::ExtractBest(td, _, term) => td.to_string(*term),
+        other => panic!("Expected ExtractBest, got: {other}"),
+    };
+
+    let random_str = match &outputs[1] {
+        CommandOutput::RandomExtract(td, terms) => {
+            assert_eq!(terms.len(), 1);
+            td.to_string(terms[0])
+        }
+        other => panic!("Expected RandomExtract, got: {other}"),
+    };
+
+    assert_eq!(
+        optimal_str, random_str,
+        "depth=0 should match optimal extraction"
+    );
+}
+
+#[test]
+fn test_random_extract_deterministic_with_seed() {
+    let _ = env_logger::builder().is_test(true).try_init();
+
+    // Run twice with the same seed - should get the same results
+    let program = r#"
+        (datatype Math (Num i64) (Add Math Math) (Mul Math Math))
+        (let a (Add (Num 1) (Num 2)))
+        (let b (Mul (Num 3) (Num 4)))
+        (union a b)
+        (run 1)
+        (random-extract a 5 5 12345)
+    "#;
+
+    let mut egraph1 = EGraph::default();
+    let outputs1 = egraph1.parse_and_run_program(None, program).unwrap();
+    // outputs1[0] is RunSchedule from `(run 1)`, outputs1[1] is RandomExtract
+    let strs1: Vec<String> = match &outputs1[1] {
+        CommandOutput::RandomExtract(td, terms) => terms.iter().map(|t| td.to_string(*t)).collect(),
+        other => panic!("Expected RandomExtract, got: {other}"),
+    };
+
+    let mut egraph2 = EGraph::default();
+    let outputs2 = egraph2.parse_and_run_program(None, program).unwrap();
+    let strs2: Vec<String> = match &outputs2[1] {
+        CommandOutput::RandomExtract(td, terms) => terms.iter().map(|t| td.to_string(*t)).collect(),
+        other => panic!("Expected RandomExtract, got: {other}"),
+    };
+
+    assert_eq!(strs1, strs2, "Same seed should produce same results");
+}

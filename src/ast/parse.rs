@@ -613,6 +613,28 @@ impl Parser {
                 )],
                 _ => return error!(span, "usage: (extract <expr> <number of variants>?)"),
             },
+            "random-extract" => match tail {
+                [e, d, n] => vec![Command::RandomExtract(
+                    span,
+                    self.parse_expr(e)?,
+                    self.parse_expr(d)?,
+                    self.parse_expr(n)?,
+                    None,
+                )],
+                [e, d, n, s] => vec![Command::RandomExtract(
+                    span,
+                    self.parse_expr(e)?,
+                    self.parse_expr(d)?,
+                    self.parse_expr(n)?,
+                    Some(self.parse_expr(s)?),
+                )],
+                _ => {
+                    return error!(
+                        span,
+                        "usage: (random-extract <expr> <depth> <num-variants> <seed>?)"
+                    );
+                }
+            },
             "check" => vec![Command::Check(
                 span,
                 map_fallible(tail, self, Self::parse_fact)?,
