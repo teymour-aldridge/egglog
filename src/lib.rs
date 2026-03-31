@@ -1267,7 +1267,7 @@ impl EGraph {
                     Ok(Some(CommandOutput::ExtractVariants(termdag, terms)))
                 };
             }
-            ResolvedNCommand::RandomExtract(span, expr, depth_expr, n_expr, seed_expr) => {
+            ResolvedNCommand::RandomExtract(span, expr, depth_expr, n_expr) => {
                 let sort = expr.output_type();
                 let x = self.eval_resolved_expr(span.clone(), &expr)?;
                 let depth_val = self.eval_resolved_expr(span.clone(), &depth_expr)?;
@@ -1282,17 +1282,8 @@ impl EGraph {
                     panic!("random-extract num-variants must be > 0, got {n}");
                 }
 
-                let seed = seed_expr
-                    .as_ref()
-                    .map(|s| {
-                        let seed_val = self.eval_resolved_expr(span.clone(), s)?;
-                        let seed: i64 = self.backend.base_values().unwrap(seed_val);
-                        Ok::<u64, Error>(seed as u64)
-                    })
-                    .transpose()?;
-
                 let (termdag, terms) =
-                    self.extract_random_walk(&sort, x, depth as usize, n as usize, seed)?;
+                    self.extract_random_walk(&sort, x, depth as usize, n as usize)?;
 
                 if log_enabled!(Level::Info) {
                     log::info!("random-extract produced {} variants", terms.len());

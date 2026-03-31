@@ -74,13 +74,12 @@ where
     },
     CoreAction(GenericAction<Head, Leaf>),
     Extract(Span, GenericExpr<Head, Leaf>, GenericExpr<Head, Leaf>),
-    /// Random walk extraction: `(random-extract <expr> <depth> <n> [<seed>])`
+    /// Random walk extraction: `(random-extract <expr> <depth> <n>)`
     RandomExtract(
         Span,
         GenericExpr<Head, Leaf>,
         GenericExpr<Head, Leaf>,
         GenericExpr<Head, Leaf>,
-        Option<GenericExpr<Head, Leaf>>,
     ),
     RunSchedule(GenericSchedule<Head, Leaf>),
     PrintOverallStatistics(Span, Option<String>),
@@ -167,14 +166,8 @@ where
             GenericNCommand::Extract(span, expr, variants) => {
                 GenericCommand::Extract(span.clone(), expr.clone(), variants.clone())
             }
-            GenericNCommand::RandomExtract(span, expr, depth, n, seed) => {
-                GenericCommand::RandomExtract(
-                    span.clone(),
-                    expr.clone(),
-                    depth.clone(),
-                    n.clone(),
-                    seed.clone(),
-                )
+            GenericNCommand::RandomExtract(span, expr, depth, n) => {
+                GenericCommand::RandomExtract(span.clone(), expr.clone(), depth.clone(), n.clone())
             }
             GenericNCommand::Check(span, facts) => {
                 GenericCommand::Check(span.clone(), facts.clone())
@@ -286,15 +279,12 @@ where
             GenericNCommand::Extract(span, expr, variants) => {
                 GenericNCommand::Extract(span, expr.visit_exprs(f), variants.visit_exprs(f))
             }
-            GenericNCommand::RandomExtract(span, expr, depth, n, seed) => {
-                GenericNCommand::RandomExtract(
-                    span,
-                    expr.visit_exprs(f),
-                    depth.visit_exprs(f),
-                    n.visit_exprs(f),
-                    seed.map(|s| s.visit_exprs(f)),
-                )
-            }
+            GenericNCommand::RandomExtract(span, expr, depth, n) => GenericNCommand::RandomExtract(
+                span,
+                expr.visit_exprs(f),
+                depth.visit_exprs(f),
+                n.visit_exprs(f),
+            ),
             GenericNCommand::Check(span, facts) => GenericNCommand::Check(
                 span,
                 facts.into_iter().map(|fact| fact.visit_exprs(f)).collect(),
@@ -861,14 +851,13 @@ where
     ///
     /// Example:
     /// ```text
-    /// (random-extract expr 5 3 42)  ; depth=5, 3 variants, seed=42
+    /// (random-extract expr 5 3)  ; depth=5, 3 variants
     /// ```
     RandomExtract(
         Span,
         GenericExpr<Head, Leaf>,
         GenericExpr<Head, Leaf>,
         GenericExpr<Head, Leaf>,
-        Option<GenericExpr<Head, Leaf>>,
     ),
     /// Runs a [`Schedule`], which specifies
     /// rulesets and the number of times to run them.
@@ -987,12 +976,8 @@ where
             GenericCommand::Extract(_span, expr, variants) => {
                 write!(f, "(extract {expr} {variants})")
             }
-            GenericCommand::RandomExtract(_span, expr, depth, n, seed) => {
-                write!(f, "(random-extract {expr} {depth} {n}")?;
-                if let Some(s) = seed {
-                    write!(f, " {s}")?;
-                }
-                write!(f, ")")
+            GenericCommand::RandomExtract(_span, expr, depth, n) => {
+                write!(f, "(random-extract {expr} {depth} {n})")
             }
             GenericCommand::Sort {
                 name,
@@ -1766,8 +1751,8 @@ where
             GenericCommand::Extract(span, expr, variants) => {
                 GenericCommand::Extract(span, expr, variants)
             }
-            GenericCommand::RandomExtract(span, expr, depth, n, seed) => {
-                GenericCommand::RandomExtract(span, expr, depth, n, seed)
+            GenericCommand::RandomExtract(span, expr, depth, n) => {
+                GenericCommand::RandomExtract(span, expr, depth, n)
             }
             GenericCommand::RunSchedule(schedule) => {
                 GenericCommand::RunSchedule(schedule.map_string_symbols(fun))
@@ -1859,15 +1844,12 @@ where
             GenericCommand::Extract(span, expr1, expr2) => {
                 GenericCommand::Extract(span, expr1.visit_exprs(f), expr2.visit_exprs(f))
             }
-            GenericCommand::RandomExtract(span, expr, depth, n, seed) => {
-                GenericCommand::RandomExtract(
-                    span,
-                    expr.visit_exprs(f),
-                    depth.visit_exprs(f),
-                    n.visit_exprs(f),
-                    seed.map(|s| s.visit_exprs(f)),
-                )
-            }
+            GenericCommand::RandomExtract(span, expr, depth, n) => GenericCommand::RandomExtract(
+                span,
+                expr.visit_exprs(f),
+                depth.visit_exprs(f),
+                n.visit_exprs(f),
+            ),
             GenericCommand::Check(span, facts) => GenericCommand::Check(
                 span,
                 facts.into_iter().map(|fact| fact.visit_exprs(f)).collect(),
@@ -1988,15 +1970,12 @@ where
                 expr.map_symbols(head, leaf),
                 variants.map_symbols(head, leaf),
             ),
-            GenericCommand::RandomExtract(span, expr, depth, n, seed) => {
-                GenericCommand::RandomExtract(
-                    span,
-                    expr.map_symbols(head, leaf),
-                    depth.map_symbols(head, leaf),
-                    n.map_symbols(head, leaf),
-                    seed.map(|s| s.map_symbols(head, leaf)),
-                )
-            }
+            GenericCommand::RandomExtract(span, expr, depth, n) => GenericCommand::RandomExtract(
+                span,
+                expr.map_symbols(head, leaf),
+                depth.map_symbols(head, leaf),
+                n.map_symbols(head, leaf),
+            ),
             GenericCommand::RunSchedule(schedule) => {
                 GenericCommand::RunSchedule(schedule.map_symbols(head, leaf))
             }

@@ -148,8 +148,8 @@ pub(crate) fn desugar_command(
             vec![NCommand::PrintOverallStatistics(span, file.clone())]
         }
         Command::Extract(span, expr, variants) => vec![NCommand::Extract(span, expr, variants)],
-        Command::RandomExtract(span, expr, depth, n, seed) => {
-            vec![NCommand::RandomExtract(span, expr, depth, n, seed)]
+        Command::RandomExtract(span, expr, depth, n) => {
+            vec![NCommand::RandomExtract(span, expr, depth, n)]
         }
         Command::Check(span, facts) => {
             if proof_testing {

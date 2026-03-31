@@ -574,13 +574,10 @@ pub(crate) fn command_supports_proof_encoding(
                 Ok(())
             }
         }
-        GenericCommand::RandomExtract(_, expr, depth, n, seed) => {
+        GenericCommand::RandomExtract(_, expr, depth, n) => {
             if type_info.expr_has_function_lookup(expr).is_some()
                 || type_info.expr_has_function_lookup(depth).is_some()
                 || type_info.expr_has_function_lookup(n).is_some()
-                || seed
-                    .as_ref()
-                    .is_some_and(|s| type_info.expr_has_function_lookup(s).is_some())
             {
                 Err(ProofEncodingUnsupportedReason::FunctionLookupInAction)
             } else {

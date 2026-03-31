@@ -6,7 +6,7 @@
 (run 1)
 
 ; depth=0 should match optimal extraction
-(random-extract (Add (Num 1) (Num 2)) 0 1 42)
+(random-extract (Add (Num 1) (Num 2)) 0 1)
 
-; depth=5, 3 variants with deterministic seed
-(random-extract (Add (Num 1) (Num 2)) 5 3 42)
+; depth=5, 3 variants
+(random-extract (Add (Num 1) (Num 2)) 5 3)

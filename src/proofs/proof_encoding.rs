@@ -1248,7 +1248,7 @@ impl<'a> ProofInstrumentor<'a> {
                     self.parse_expr(&instrumented_variants),
                 ));
             }
-            ResolvedNCommand::RandomExtract(span, expr, depth, n, seed) => {
+            ResolvedNCommand::RandomExtract(span, expr, depth, n) => {
                 let mut action_stmts = vec![];
                 let instrumented_expr =
                     self.instrument_action_expr(expr, &mut action_stmts, &Justification::Fiat);
@@ -1256,9 +1256,6 @@ impl<'a> ProofInstrumentor<'a> {
                     self.instrument_action_expr(depth, &mut action_stmts, &Justification::Fiat);
                 let instrumented_n =
                     self.instrument_action_expr(n, &mut action_stmts, &Justification::Fiat);
-                let instrumented_seed = seed.as_ref().map(|s| {
-                    self.instrument_action_expr(s, &mut action_stmts, &Justification::Fiat)
-                });
 
                 for stmt in action_stmts {
                     res.extend(self.parse_program(&stmt));
@@ -1269,7 +1266,6 @@ impl<'a> ProofInstrumentor<'a> {
                     self.parse_expr(&instrumented_expr),
                     self.parse_expr(&instrumented_depth),
                     self.parse_expr(&instrumented_n),
-                    instrumented_seed.map(|s| self.parse_expr(&s)),
                 ));
             }
             ResolvedNCommand::PrintSize(span, name) => {

@@ -619,19 +619,11 @@ impl Parser {
                     self.parse_expr(e)?,
                     self.parse_expr(d)?,
                     self.parse_expr(n)?,
-                    None,
-                )],
-                [e, d, n, s] => vec![Command::RandomExtract(
-                    span,
-                    self.parse_expr(e)?,
-                    self.parse_expr(d)?,
-                    self.parse_expr(n)?,
-                    Some(self.parse_expr(s)?),
                 )],
                 _ => {
                     return error!(
                         span,
-                        "usage: (random-extract <expr> <depth> <num-variants> <seed>?)"
+                        "usage: (random-extract <expr> <depth> <num-variants>)"
                     );
                 }
             },

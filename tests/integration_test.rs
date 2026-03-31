@@ -989,7 +989,7 @@ fn test_random_extract_basic() {
             (let b (Mul (Num 3) (Num 4)))
             (union a b)
             (run 1)
-            (random-extract a 5 3 42)
+            (random-extract a 5 3)
             "#,
         )
         .unwrap();
@@ -1016,7 +1016,7 @@ fn test_random_extract_depth_zero_matches_optimal() {
             (datatype Math (Num i64) (Add Math Math))
             (let a (Add (Num 1) (Num 2)))
             (extract a)
-            (random-extract a 0 1 42)
+            (random-extract a 0 1)
             "#,
         )
         .unwrap();
@@ -1040,34 +1040,122 @@ fn test_random_extract_depth_zero_matches_optimal() {
     );
 }
 
+/// E-class C1 = {L1, F(C2)} where C2 = {L2a, L2b}.
+///
+/// At depth=1 there are exactly 3 programs: L1, F(L2a), F(L2b).
+/// Each should be sampled with probability 1/3.
 #[test]
-fn test_random_extract_deterministic_with_seed() {
+fn test_random_extract_uniform_leaf_plus_two_child_variants() {
     let _ = env_logger::builder().is_test(true).try_init();
 
-    // Run twice with the same seed - should get the same results
-    let program = r#"
-        (datatype Math (Num i64) (Add Math Math) (Mul Math Math))
-        (let a (Add (Num 1) (Num 2)))
-        (let b (Mul (Num 3) (Num 4)))
-        (union a b)
-        (run 1)
-        (random-extract a 5 5 12345)
-    "#;
+    let n: usize = 3000;
+    let mut egraph = EGraph::default();
+    let outputs = egraph
+        .parse_and_run_program(
+            None,
+            &format!(
+                r#"
+                (datatype T (L1) (L2a) (L2b) (F T))
+                (let x (L1))
+                (let y (L2a))
+                (union y (L2b))
+                (union x (F y))
+                (run 1)
+                (random-extract x 1 {n})
+                "#
+            ),
+        )
+        .unwrap();
 
-    let mut egraph1 = EGraph::default();
-    let outputs1 = egraph1.parse_and_run_program(None, program).unwrap();
-    // outputs1[0] is RunSchedule from `(run 1)`, outputs1[1] is RandomExtract
-    let strs1: Vec<String> = match &outputs1[1] {
-        CommandOutput::RandomExtract(td, terms) => terms.iter().map(|t| td.to_string(*t)).collect(),
+    let (termdag, terms) = match &outputs[1] {
+        CommandOutput::RandomExtract(td, terms) => (td, terms),
         other => panic!("Expected RandomExtract, got: {other}"),
     };
 
-    let mut egraph2 = EGraph::default();
-    let outputs2 = egraph2.parse_and_run_program(None, program).unwrap();
-    let strs2: Vec<String> = match &outputs2[1] {
-        CommandOutput::RandomExtract(td, terms) => terms.iter().map(|t| td.to_string(*t)).collect(),
+    assert_eq!(terms.len(), n, "Should produce {n} terms");
+
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for &term in terms {
+        *counts.entry(termdag.to_string(term)).or_insert(0) += 1;
+    }
+
+    // Exactly 3 distinct programs: L1, F(L2a), F(L2b)
+    assert_eq!(
+        counts.len(),
+        3,
+        "Expected exactly 3 distinct programs, got: {:?}",
+        counts.keys().collect::<Vec<_>>()
+    );
+
+    let expected = n as f64 / 3.0;
+    let tolerance = 0.20;
+    for (prog, &count) in &counts {
+        let rel_err = (count as f64 - expected).abs() / expected;
+        assert!(
+            rel_err < tolerance,
+            "{prog} appeared {count} times, expected ~{expected:.0} ({:.1}% off, limit {:.0}%)",
+            rel_err * 100.0,
+            tolerance * 100.0,
+        );
+    }
+}
+
+/// E-class C = {L, Node(C, C)} (a self-referential binary tree shape).
+///
+/// At depth=2 there are exactly 5 programs:
+///   L, Node(L,L), Node(L,Node(L,L)), Node(Node(L,L),L), Node(Node(L,L),Node(L,L))
+/// Each should be sampled with probability 1/5.
+///
+/// Program counts: count(C,0)=1, count(C,1)=2, count(C,2)=5.
+#[test]
+fn test_random_extract_uniform_binary_tree() {
+    let _ = env_logger::builder().is_test(true).try_init();
+
+    let n: usize = 5000;
+    let mut egraph = EGraph::default();
+    let outputs = egraph
+        .parse_and_run_program(
+            None,
+            &format!(
+                r#"
+                (datatype T (L) (Node T T))
+                (let x (L))
+                (union x (Node x x))
+                (run 1)
+                (random-extract x 2 {n})
+                "#
+            ),
+        )
+        .unwrap();
+
+    let (termdag, terms) = match &outputs[1] {
+        CommandOutput::RandomExtract(td, terms) => (td, terms),
         other => panic!("Expected RandomExtract, got: {other}"),
     };
 
-    assert_eq!(strs1, strs2, "Same seed should produce same results");
+    assert_eq!(terms.len(), n, "Should produce {n} terms");
+
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for &term in terms {
+        *counts.entry(termdag.to_string(term)).or_insert(0) += 1;
+    }
+
+    assert_eq!(
+        counts.len(),
+        5,
+        "Expected exactly 5 distinct programs, got: {:?}",
+        counts.keys().collect::<Vec<_>>()
+    );
+
+    let expected = n as f64 / 5.0;
+    let tolerance = 0.20;
+    for (prog, &count) in &counts {
+        let rel_err = (count as f64 - expected).abs() / expected;
+        assert!(
+            rel_err < tolerance,
+            "{prog} appeared {count} times, expected ~{expected:.0} ({:.1}% off, limit {:.0}%)",
+            rel_err * 100.0,
+            tolerance * 100.0,
+        );
+    }
 }

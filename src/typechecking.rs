@@ -289,7 +289,7 @@ impl EGraph {
 
                 ResolvedNCommand::Extract(span.clone(), res_expr, res_variants)
             }
-            NCommand::RandomExtract(span, expr, depth, n, seed) => {
+            NCommand::RandomExtract(span, expr, depth, n) => {
                 let res_expr =
                     self.type_info
                         .typecheck_expr(symbol_gen, expr, &Default::default())?;
@@ -316,24 +316,7 @@ impl EGraph {
                     });
                 }
 
-                let res_seed = seed
-                    .as_ref()
-                    .map(|s| {
-                        let res_s =
-                            self.type_info
-                                .typecheck_expr(symbol_gen, s, &Default::default())?;
-                        if res_s.output_type().name() != I64Sort.name() {
-                            return Err(TypeError::Mismatch {
-                                expr: s.clone(),
-                                expected: I64Sort.to_arcsort(),
-                                actual: res_s.output_type(),
-                            });
-                        }
-                        Ok(res_s)
-                    })
-                    .transpose()?;
-
-                ResolvedNCommand::RandomExtract(span.clone(), res_expr, res_depth, res_n, res_seed)
+                ResolvedNCommand::RandomExtract(span.clone(), res_expr, res_depth, res_n)
             }
             NCommand::Check(span, facts) => ResolvedNCommand::Check(
                 span.clone(),
